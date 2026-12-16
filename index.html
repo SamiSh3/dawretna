@@ -111,9 +111,9 @@ button,input,textarea,select{font-family:inherit;}
   font-family:var(--fm);
 }
 /* اليوم الحالي */
-.day-cell.today{background:var(--amber-s);border:1.5px solid var(--amber);}
-.day-cell.today .day-greg{color:var(--amber);font-weight:900;}
-.day-cell.today .day-hij{color:var(--amber);}
+.day-cell.today:not([onclick]){background:var(--amber-s);border:1.5px solid var(--amber);}
+.day-cell.today:not([onclick]) .day-greg{color:var(--amber);font-weight:900;}
+.day-cell.today:not([onclick]) .day-hij{color:var(--amber);}
 /* طلعة قادمة */
 .day-cell.has-event{
   background:var(--ember);cursor:pointer;border-radius:10px;
@@ -123,6 +123,14 @@ button,input,textarea,select{font-family:inherit;}
 .day-cell.has-event .day-hij{color:rgba(255,255,255,.9);font-size:10px;}
 .day-cell.has-event:hover{filter:brightness(1.1);}
 /* طلعة منتهية */
+.day-cell.past-event{background:var(--blue-s);border:1px solid var(--blue);cursor:pointer;}
+.day-cell.past-event .day-greg,.day-cell.past-event .day-hij{color:var(--text);}
+.day-cell[onclick]{cursor:pointer;}
+.day-cell.today[onclick]{outline:2px solid var(--amber);outline-offset:1px;}
+.day-cell{position:relative;}
+.special-mark{display:inline-block;width:7px;height:7px;background:#9146ce;border-radius:50%;box-shadow:0 0 0 1px white;}
+.day-cell .special-mark{position:absolute;top:3px;right:3px;}
+.special-summary{font-size:12px;margin-top:6px;overflow-wrap:anywhere;}
 /* طلعة محجوزة (مستقبلية) */
 .day-cell.booked-event{
   background:var(--sage);cursor:pointer;border-radius:10px;
@@ -2473,6 +2481,11 @@ function renderCalendar(){
   const eventMap={}; // gregorian_date → slot
   D.slots.forEach(s=>{eventMap[s.date]=s;});
 
+  const specialsByDate=new Map();
+  for(const trip of D.specials||[]){
+    if(!specialsByDate.has(trip.date))specialsByDate.set(trip.date,[]);
+    specialsByDate.get(trip.date).push(trip.title||'طلعة خاصة');
+  }
   const today=todayISO();  const dayNames=['أح','إث','ثل','أر','خم','جم','سب'];
 
   function getHijriDay(iso){
@@ -2539,9 +2552,10 @@ function renderCalendar(){
   <div style="display:flex;gap:10px;font-size:11px;color:var(--muted);margin-bottom:14px;flex-wrap:wrap;">
     <span><span style="display:inline-block;width:10px;height:10px;background:var(--ember);border-radius:3px;vertical-align:middle;margin-left:4px;"></span>محجوزة</span>
     <span><span style="display:inline-block;width:10px;height:10px;background:var(--sage);border-radius:3px;vertical-align:middle;margin-left:4px;"></span>متاحة</span>
-    <span><span style="display:inline-block;width:10px;height:10px;background:var(--sage-s);border:1px solid var(--sage);border-radius:3px;vertical-align:middle;margin-left:4px;opacity:.6;"></span>منتهية</span>
+    <span><span style="display:inline-block;width:10px;height:10px;background:var(--blue-s);border:1px solid var(--blue);border-radius:3px;vertical-align:middle;margin-left:4px;"></span>منتهية</span>
     <span><span style="display:inline-block;width:10px;height:10px;background:rgba(212,90,90,.15);border:1px dashed rgba(212,90,90,.6);border-radius:3px;vertical-align:middle;margin-left:4px;"></span>ملغية</span>
     <span><span style="display:inline-block;width:10px;height:10px;background:var(--amber-s);border:1px solid var(--amber);border-radius:3px;vertical-align:middle;margin-left:4px;"></span>اليوم</span>
+    <span><span class="special-mark"></span> طلعة خاصة</span>
   </div>
   <div class="months-grid">`;
 
@@ -2552,7 +2566,7 @@ function renderCalendar(){
     const firstDay=firstD.getDay(); // 0=أحد, 1=إثنين ... 6=سبت
     const daysInMonth=new Date(calYear,m+1,0).getDate();
     const monthPrefix=`${calYear}-${String(m+1).padStart(2,'0')}-`;
-    const hasEvents=Object.keys(eventMap).some(d=>d.startsWith(monthPrefix));
+    const specialDays=[...specialsByDate.keys()].filter(d=>d.startsWith(monthPrefix)).sort();
 
     h+=`<div class="month-card" id="month-${calYear}-${m}">
       <div class="month-header">
@@ -2579,25 +2593,34 @@ function renderCalendar(){
         else if(isPast) cls+=' past-event';
         else if(slot.host_name) cls+=' has-event';
         else cls+=' booked-event';
-      } else if(isTod) cls+=' today';
+      }
+      if(isTod) cls+=' today';
+      const specials=specialsByDate.get(iso)||[];
 
       const hijDay=slot?getEventHijriDay(slot):getHijriDay(iso);
       const onclick=slot?`onclick="A.calClick('${iso}')"` :'';
-      const tipTitle=slot
+      const slotTitle=slot
         ? (slot.is_cancelled
             ? `${esc(toGreg(slot.date))} · ❌ ملغية`
+            : isPast ? esc(toGreg(slot.date))+' · منتهية'+(slot.host_name?' · '+esc(slot.host_name):'')
             : slot.host_name
               ? `${esc(toGreg(slot.date))} · ${esc(slot.host_name)} 🏕️`
               : `${esc(toGreg(slot.date))} · متاح للحجز`)
         : '';
 
-      h+=`<div class="${cls}" ${onclick} title="${tipTitle}">
+      const tipTitle=[isTod?'اليوم':'',slotTitle,...specials.map(esc)].filter(Boolean).join(' · ');
+      h+=`<div class="${cls}" data-date="${iso}" ${onclick} title="${tipTitle}">
+        ${specials.length?'<span class="special-mark"></span>':''}
         <span class="day-greg">${day}</span>
         <span class="day-hij">${hijDay}</span>
-        ${slot?.host_name&&!isPast?`<span style="font-size:6px;line-height:1;display:block;margin-top:1px;color:rgba(255,255,255,.85);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-weight:700;">${esc(slot.host_name.split(' ')[0])}</span>`:''}
+        ${slot?.host_name&&!isPast&&!slot.is_cancelled?`<span style="font-size:6px;line-height:1;display:block;margin-top:1px;color:rgba(255,255,255,.85);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-weight:700;">${esc(slot.host_name.split(' ')[0])}</span>`:''}
       </div>`;
     }
-    h+=`</div></div>`;
+    h+='</div>';
+    for(const date of specialDays){
+      h+=`<div class="special-summary"><span class="special-mark"></span> ${Number(date.slice(-2))} · ${specialsByDate.get(date).map(esc).join('، ')}</div>`;
+    }
+    h+='</div>';
   }
   h+=`</div>`;
 
