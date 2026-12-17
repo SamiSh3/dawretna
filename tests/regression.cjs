@@ -31,3 +31,29 @@ test('calendar preserves status, today and overlapping special trips',()=>{
   c.todayISO=()=>'2026-12-18';c.renderCalendar();
   assert.match(content.innerHTML,/day-cell today" data-date="2026-12-18"/);
 });
+
+test('trip details lock the page until the last dialog closes and restore position',()=>{
+  function classes(...items){
+    const set=new Set(items);
+    return {add:v=>set.add(v),remove:v=>set.delete(v),contains:v=>set.has(v)};
+  }
+  const root={classList:classes(),style:{setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}}};
+  const dialogs={calSlotModal:{classList:classes('modal-overlay','hidden')},swapModal:{classList:classes('modal-overlay','hidden')}};
+  const box={scrollTop:88},restored=[];
+  const c=context({window:{scrollY:740,scrollTo:(x,y)=>restored.push(y)},document:{
+    documentElement:root,getElementById:id=>id==='calSlotBox'?box:dialogs[id],
+    querySelector:()=>Object.values(dialogs).find(d=>!d.classList.contains('hidden'))
+  }});
+  vm.runInContext(block('let modalPageY','window.openModal='),c);
+  c.openModal('calSlotModal');
+  assert.equal(root.style['--modal-page-top'],'-740px');
+  assert.equal(box.scrollTop,0);
+  c.window.scrollY=0;box.scrollTop=160;
+  c.openModal('calSlotModal');assert.equal(box.scrollTop,160);
+  c.openModal('swapModal');c.closeModal('swapModal');
+  assert.equal(root.classList.contains('modal-locked'),true);
+  assert.deepEqual(restored,[]);
+  c.closeModal('calSlotModal');
+  assert.equal(root.classList.contains('modal-locked'),false);
+  assert.deepEqual(restored,[740]);
+});
