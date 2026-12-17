@@ -394,6 +394,14 @@ details.dg[open] summary::before{transform:rotate(90deg);}
 /* ── modals ── */
 .modal-overlay{position:fixed;inset:0;background:rgba(8,14,17,.82);backdrop-filter:blur(4px);display:flex;align-items:flex-end;justify-content:center;z-index:50;padding:0;}
 .modal-overlay.hidden{display:none;}
+html.modal-locked{overflow:hidden;overscroll-behavior:none;}
+html.modal-locked body{position:fixed;inset-inline:0;top:var(--modal-page-top);width:100%;overflow:hidden;}
+.modal-overlay{overflow:hidden;overscroll-behavior:contain;}
+.modal-overlay>.modal-box{
+  min-height:0;max-height:92%;max-height:min(92%,92dvh);
+  overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;
+  padding-bottom:calc(30px + env(safe-area-inset-bottom,0px));
+}
 .modal-box{background:var(--bg-el);border:1px solid var(--border);border-radius:var(--rlg) var(--rlg) 0 0;padding:22px 18px 30px;width:100%;max-width:520px;max-height:92vh;overflow-y:auto;}
 .modal-box h2{font-family:var(--fd);font-weight:400;font-size:21px;margin:0 0 5px;}
 .modal-box .sub{font-size:12.5px;color:var(--muted);margin:0 0 16px;line-height:1.7;}
@@ -1349,8 +1357,28 @@ function showGlobalLoad(show){
   const el=document.getElementById('globalLoad');
   if(el)el.style.display=show?'flex':'none';
 }
-function openModal(id){document.getElementById(id)?.classList.remove('hidden');}
-function closeModal(id){document.getElementById(id)?.classList.add('hidden');}
+let modalPageY=null;
+function openModal(id){
+  const modal=document.getElementById(id);
+  if(!modal||!modal.classList.contains('hidden'))return;
+  const root=document.documentElement;
+  if(modal.classList.contains('modal-overlay')&&modalPageY===null){
+    modalPageY=Math.max(0,window.scrollY);
+    root.style.setProperty('--modal-page-top',-modalPageY+'px');
+    root.classList.add('modal-locked');
+  }
+  modal.classList.remove('hidden');
+  if(id==='calSlotModal')document.getElementById('calSlotBox').scrollTop=0;
+}
+function closeModal(id){
+  document.getElementById(id)?.classList.add('hidden');
+  if(modalPageY===null||document.querySelector('.modal-overlay:not(.hidden)'))return;
+  const root=document.documentElement;
+  root.classList.remove('modal-locked');
+  root.style.removeProperty('--modal-page-top');
+  window.scrollTo(0,modalPageY);
+  modalPageY=null;
+}
 window.openModal=openModal;
 window.openCalSlotModal=openCalSlotModal;
 window._openSlot=function(id){
@@ -1402,7 +1430,7 @@ window.sendHomeSwap=async function(toSlotId){
 // إغلاق أي modal بالضغط على الخلفية
 document.addEventListener('click',function(e){
   if(e.target.classList.contains('modal-overlay')){
-    e.target.classList.add('hidden');
+    closeModal(e.target.id);
   }
 });
 function waLink(t){return'https://wa.me/?text='+encodeURIComponent(t);}
@@ -2207,17 +2235,18 @@ async function refreshApp(){
   let startY=0,pulling=false;
   const threshold=80;
   document.addEventListener('touchstart',e=>{
-    if(window.scrollY===0) startY=e.touches[0].clientY;
+    pulling=false;
+    startY=modalPageY===null&&window.scrollY===0?e.touches[0].clientY:0;
   },{passive:true});
   document.addEventListener('touchmove',e=>{
-    if(!startY)return;
+    if(modalPageY!==null||!startY)return;
     const bar=document.getElementById('ptrBar');
     const diff=e.touches[0].clientY-startY;
     if(diff>20&&window.scrollY===0){pulling=true;if(bar) bar.style.transform=`scaleX(${Math.min(diff/threshold,1)})`;}
   },{passive:true});
   document.addEventListener('touchend',e=>{
     const bar=document.getElementById('ptrBar');
-    if(pulling&&e.changedTouches[0].clientY-startY>=threshold){
+    if(modalPageY===null&&pulling&&e.changedTouches[0].clientY-startY>=threshold){
       pulling=false;startY=0;refreshApp();
     } else {
       if(bar) bar.style.transform='';
